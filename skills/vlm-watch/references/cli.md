@@ -1,4 +1,4 @@
-# vlm_watch.py 参数与行为（v2.15.5 · AI看B站）
+# vlm_watch.py 参数与行为（v2.15.6 · AI看B站）
 
 > 通用参数/默认值/档位/预算与视频命令的唯一权威；`bili-ro` 子命令/字段/错误码唯一权威见 `biliro.md`。快速上手看 `SKILL.md`；步骤看 `workflows-*.md`；版本历史看 `CHANGELOG.md`。单命令完整选项用 `vlm_watch.py <命令> --help` / `bili-ro <子命令> --help`。
 

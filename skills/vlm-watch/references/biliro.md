@@ -1,4 +1,4 @@
-# B站只读查询（bili-ro）参数与字段（v2.15.5）
+# B站只读查询（bili-ro）参数与字段（v2.15.6）
 
 > 本文是 `bili-ro` 子命令/字段/错误码的唯一权威。通用参数/默认值/预算/输出修饰见 `cli.md`；步骤见 `workflows-biliro-sharecard.md` 与 `workflows-video.md`。`vlm_watch.py bili-ro --help` 按 7 类分组，单命令用 `bili-ro <子命令> --help`。
 

@@ -92,7 +92,7 @@ if str(_SCRIPT_DIR) not in sys.path:
 from bili_qr import encode_qr_matrix  # noqa: E402  (同目录纯标准库 QR 编码器)
 
 SCHEMA = "vlm-watch/1"
-PLUGIN_VERSION = "2.15.5"
+PLUGIN_VERSION = "2.15.6"
 LEDGER_NAME = "budget_ledger.json"
 LEDGER_SCHEMA = "vlm-watch-budget/1"
 BUDGET_SCOPE = "command-output"   # 预算/账本只覆盖命令产物，不含 SKILL/文档/重复读图

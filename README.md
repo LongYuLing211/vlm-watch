@@ -12,7 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg">
-  <a href="VERSION"><img alt="Version 2.15.5" src="https://img.shields.io/badge/version-2.15.5-blue.svg"></a>
+  <a href="VERSION"><img alt="Version 2.15.6" src="https://img.shields.io/badge/version-2.15.6-blue.svg"></a>
   <img alt="Platform: Windows | macOS | Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg">
 </p>
 
