@@ -1,0 +1,13 @@
+# AI看B站 · 视频工作流（bili / frames / 档位与时段）
+
+> 只读本文件执行流程；所有参数、默认值、档位、字段口径以 `references/cli.md` 为准，不要在这里另记一套。
+
+1. **登录（可选）**：`cookie status` 有效则自动取 B站 AI 字幕/元数据；失败可 `cookie from-browser --browser auto`（不要为读 Cookie 关闭/重启浏览器），或让用户自己 `cookie set @文件`，或匿名继续。扫码流程：`cookie qr-start --out "<目录>"` → 展示返回的 `qr_png`（按当前客户端能力用图片/附件/Markdown，支持富媒体卡片时可加 `--qr-card-style richmedia`，或加 `--text-style ascii` 文本兜底）→ **立即** `cookie qr-wait --timeout 175`（工具超时 ≥190s）；中断下轮用 `qr-status`，取消用 `qr-cancel`；细节见 `cli.md`「Cookie 与扫码」。
+2. **取回**：B站用 `bili "<链接/BV>" --out "<目录>"`，本地/其它链接用 `frames "<路径/链接>" --out "<目录>"`（可先 `probe`）。默认 **低档**（横 2×2 1 张 / 竖 3×3 1 张 + 512 字文字稿）；用户要更多图/更长文字稿时用 `--tier medium|high|max`，只要文字用 `--tier minimum` 或 `--tier custom --sheets 0`；固定档源最高 720P，需要 1080P 源用 `--tier custom --resolution 1080`（不抓 4K/8K）。记下 `<out>`；源视频共享缓存在 `~/.vlm-watch/cache/videos/`，B站元数据/弹幕/字幕/分段/热评原始候选共享缓存在 `~/.vlm-watch/cache/bili/<BV>_p<分P>/`（各档位/各 `<out>` 复用同一份，不再每个档位存一份）；同一目录追问不重跑下载；需要最新数据时加 `--refresh-data`（会忽略共享缓存重取元数据/热评及采样分段 VIP 弹幕）。
+3. **处理拦截（必须等确认）**：若返回 `tier_locked`，把「请求档位 / 视频时长/朝向 / 最高可用档 / hint」简短告知用户；用户确认后才加 `--confirm-tier` 重跑。若返回 `advanced_confirmation_required`，列出 `reasons`（如 >12 张、>3×3、>1080P、>2048 字、间隔不在 1–30s），用户确认后才加 `--confirm-advanced`。不要自动替用户确认，也不要用低档结果假装满足高档请求。
+4. **读文字稿 + 看图**：先读 `<out>/summary.txt`（或 JSON `summary_text`），它是插件生成的**结构化文字稿，不是模型总结**；再按顺序读 `<out>/sheets/sheet_*.png`（格上 `#帧号 时间码`；带 `补` 的是加密补帧，按时间顺序入图）。`text_stats` 看是否发生 `tags_dropped`/`desc_truncated`/`text_over_budget` 或冷门无额外内容；完整结构在 `manifest.json`（档位模式 `<out>` 不再写 `bili_meta.json`/`danmaku.*`/`manifest.txt`，原始数据在共享缓存 `~/.vlm-watch/cache/bili/<BV>_p<分P>/`）。
+5. **细看/补看**：看某个时间段用**新 `--out`** 跑 `bili/frames ... --tier custom --range START-END [--sheets ... --grid ...]`，只在区间采样；单帧用 `frame "<视频>" 01:02.5 --out "<目录>"` 或 `zoom "<视频>" <帧号> --out "<原目录>"`。旧 `range` 只服务旧版 manifest，对档位产物会报错提示，不要重试。
+6. **字幕/台词**：有字幕或 ASR 时读 JSON `transcript_file`（`transcript.txt`）；需要切片用 `transcript "<视频>" --out "<目录>" --grep/--around/--range/--max-chars`。字幕/ASR 文本不计入文字稿字数预算；无字幕且未开 ASR 时明说并给 `audio.wav` 路径，不编造。
+7. **预算**：按 `cli.md`「预算」执行；同一 `<out>` 首命令传一次 `--token-budget`，追问共用剩余，不重复传；`--dry-run` 不记账。档位模式文字预算（512/1024/自定义字数）与 token 账本分开看。
+8. **作答**：结论带 `[mm:ss]`/`[mm:ss–mm:ss]`，镜头用 `#帧号 @ 时间码`；只依据所见画面/文字稿/台词/弹幕（弹幕必须标「弹幕」）；ASR 标注「本地语音识别，非官方字幕」。
+9. **旧版路径/本地视频**：只有明确需要 v2.12 旧扫描/总览行为时才显式传旧参数（`--profile/--preset/--quality/--max-frames/...`），不能和档位参数混用；其它 `http(s)` 由 yt-dlp 下载（需本机已装）。
