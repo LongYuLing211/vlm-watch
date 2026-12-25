@@ -49,6 +49,33 @@ BILI_RO_SUBCOMMANDS = [
 MAX_TEXT_CHARS = 60000
 MAX_IMAGES = 4
 
+VISION_PROPS: dict[str, Any] = {
+    "vision": {
+        "type": "string", "enum": ["off", "auto", "lmstudio", "openai"],
+        "description": "可选内置视觉描述（默认 off，不改变旧输出）：off 关闭；auto 先探测 LM Studio 已加载 VLM，非 LM Studio 端点回退 openai；lmstudio 仅用已加载 VLM；openai 用任意 OpenAI 兼容视觉端点。显式传 off 可覆盖环境变量/配置文件关闭本次视觉调用。",
+    },
+    "vision_base_url": {
+        "type": "string",
+        "description": "视觉服务地址，默认 http://127.0.0.1:1234；可指向任意 OpenAI 兼容端点。",
+    },
+    "vision_model": {
+        "type": "string",
+        "description": "视觉模型 id：lmstudio/auto 下不填则自动使用唯一已加载 VLM，多于一个时必须显式指定；openai 后端必填。",
+    },
+    "vision_max_tokens": {
+        "type": "integer", "minimum": 1,
+        "description": "视觉描述最大生成词元数，默认 1536。",
+    },
+    "vision_timeout": {
+        "type": "number", "exclusiveMinimum": 0,
+        "description": "单次视觉请求超时秒数，默认 120。",
+    },
+    "vision_max_sheets": {
+        "type": "integer", "minimum": 1,
+        "description": "最多描述拼图张数，默认 4（与回传图片上限一致）；超出会标记未描述。",
+    },
+}
+
 
 def _watch_home() -> Path:
     """与 CLI 一致的数据根（尊重 VLM_WATCH_HOME）。"""
@@ -119,6 +146,32 @@ def _collect_sheets(obj: Any, acc: list[str]) -> None:
             _collect_sheets(item, acc)
 
 
+def _vision_text_prefix(parsed: Any) -> str:
+    """有 vision 结果时生成供主模型直接阅读的纯文本摘要（含 summary 与每张 description）。"""
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("vision"), dict):
+        return ""
+    v = parsed["vision"]
+    lines = [
+        f"[vision] ok={str(bool(v.get('ok'))).lower()} backend={v.get('backend')} "
+        f"model={v.get('model') or '未指定'} elapsed_sec={v.get('elapsed_sec')}"
+    ]
+    if v.get("error"):
+        lines.append(f"error: {v.get('error')}")
+    summary_text = str(v.get("summary") or "")
+    if summary_text:
+        lines.append(f"summary: {summary_text}")
+    # summary 已包含各张拼图描述；仅在描述/错误未出现在 summary 时补列，避免重复占 token
+    for s in v.get("sheets") or []:
+        if not isinstance(s, dict):
+            continue
+        desc = str(s.get("description") or "").strip()
+        if desc and desc not in summary_text:
+            lines.append(f"[{s.get('id')}] {desc}")
+        elif not desc and s.get("error") and str(s.get("error")) not in summary_text:
+            lines.append(f"[{s.get('id')}] 未描述: {s.get('error')}")
+    return "\n".join(lines)
+
+
 def _mcp_result(returncode: int, stdout: str, stderr: str, include_images: bool = False) -> dict[str, Any]:
     text = stdout.strip()
     parsed: Any = None
@@ -129,6 +182,10 @@ def _mcp_result(returncode: int, stdout: str, stderr: str, include_images: bool 
                 text = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
         except Exception:  # noqa: BLE001
             parsed = None
+    if parsed is not None:
+        vision_text = _vision_text_prefix(parsed)
+        if vision_text:
+            text = vision_text + "\n\n[raw-json]\n" + text
     if not text and stderr.strip():
         text = stderr.strip()
     if stderr.strip() and returncode != 0:
@@ -196,6 +253,29 @@ def _append_tier_args(cmd: list[str], args: dict[str, Any]) -> None:
         cmd.append("--refresh-data")
 
 
+def _append_vision_args(cmd: list[str], args: dict[str, Any]) -> None:
+    """可选内置视觉描述参数；默认不传任何 flag（由 CLI 读取环境变量/配置文件，默认 off）。"""
+    backend = _arg(args, "vision")
+    if backend is not None and str(backend).strip() != "":
+        cmd += ["--vision-backend", str(backend).strip()]
+    for key, flag in (("vision_base_url", "--vision-base-url"), ("vision_model", "--vision-model")):
+        val = _arg(args, key)
+        if val is not None and str(val).strip() != "":
+            cmd += [flag, str(val).strip()]
+    for key, flag, conv in (
+        ("vision_max_tokens", "--vision-max-tokens", int),
+        ("vision_timeout", "--vision-timeout", float),
+        ("vision_max_sheets", "--vision-max-sheets", int),
+    ):
+        val = _arg(args, key)
+        if val is not None and str(val).strip() != "":
+            try:
+                num = conv(val)
+            except (TypeError, ValueError):
+                num = str(val).strip()  # 交给 CLI argparse 给出清晰错误
+            cmd += [flag, str(num)]
+
+
 def _call_bili(args: dict[str, Any]) -> dict[str, Any]:
     target = str(_arg(args, "target") or "").strip()
     if not target:
@@ -203,6 +283,7 @@ def _call_bili(args: dict[str, Any]) -> dict[str, Any]:
     out = str(_arg(args, "out") or "").strip() or str(_out_dir(target))
     cmd = ["bili", target, "--out", out, "--json"]
     _append_tier_args(cmd, args)
+    _append_vision_args(cmd, args)
     profile = str(_arg(args, "profile") or "").strip()
     if profile in ("summary", "qa", "detail"):
         cmd += ["--profile", profile]
@@ -231,6 +312,7 @@ def _call_frames(args: dict[str, Any]) -> dict[str, Any]:
     out = str(_arg(args, "out") or "").strip() or str(_out_dir(video))
     cmd = ["frames", video, "--out", out, "--json"]
     _append_tier_args(cmd, args)
+    _append_vision_args(cmd, args)
     profile = str(_arg(args, "profile") or "").strip()
     if profile in ("summary", "qa", "detail"):
         cmd += ["--profile", profile]
@@ -492,7 +574,7 @@ def _schema(properties: dict[str, Any], required: list[str] | None = None) -> di
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "vlm_watch_bili",
-        "description": "看B站视频：生成带时间码拼图与结构化文字稿 summary.txt，返回 JSON（含 sheets 拼图路径与 summary_text）并回传拼图图像。默认低档（横屏2×2/竖屏3×3 1张+512字）；共享缓存复用元数据/弹幕/字幕/热评/视频源，refresh_data=true 强制刷新。tier=medium/high/max 未达到时长锁定时返回 tier_locked（不下载不抽帧）：把 hint 告诉用户，确认后带 confirm_tier=true 重试。自定义档超自动放行区返回 advanced_confirmation_required，确认后带 confirm_advanced=true。",
+        "description": "看B站视频：生成带时间码拼图与结构化文字稿 summary.txt，返回 JSON（含 sheets 拼图路径与 summary_text）并回传拼图图像。默认 low 档；共享缓存复用；tier=medium/high/max 未解锁返回 tier_locked，确认后带 confirm_tier=true；自定义进阶参数需 confirm_advanced=true。可选内置视觉描述（vision=auto/lmstudio/openai，默认 off）：把拼图转成文字写入 vision 与文本内容块，供收不到图片像素的宿主只读文字回答画面；失败仅 vision.ok=false，不影响原视频结果。",
         "inputSchema": _schema({
             "target": {"type": "string", "description": "BV号或B站视频链接（如 BV1xx... 或 https://www.bilibili.com/video/BV...）"},
             "tier": {"type": "string", "enum": ["minimum", "low", "medium", "high", "max", "custom"], "description": "档位，默认 low：最低/低出1张拼图+512字；中3张/高6张/最高9张+1024字（需时长解锁）；custom 用下方自定义参数"},
@@ -511,11 +593,12 @@ TOOLS: list[dict[str, Any]] = [
             "audio_quality": {"type": "integer", "enum": [64, 132, 192], "description": "B站音频档位（K），默认 64"},
             "out": {"type": "string", "description": "可选输出目录；省略则稳定复用 ~/.vlm-watch/mcp-runs/<BV>_p<page>/（同一视频同目录，不再加时间戳）"},
             "images": {"type": "boolean", "description": "是否把拼图 PNG 作为 MCP 图像内容回传，默认 true"},
+            **VISION_PROPS,
         }, ["target"]),
     },
     {
         "name": "vlm_watch_frames",
-        "description": "看本地视频或直链视频：抽帧生成带时间码拼图与结构化文字稿 summary.txt，返回 JSON 并回传拼图图像。video 为本地文件绝对路径或可下载链接。默认低档；tier/自定义/range 与 vlm_watch_bili 相同，锁定/进阶确认规则一致。",
+        "description": "看本地视频或直链视频：抽帧生成带时间码拼图与结构化文字稿 summary.txt，返回 JSON 并回传拼图图像。video 为本地文件绝对路径或可下载链接。默认 low 档；tier/自定义/range 与 vlm_watch_bili 相同，锁定/进阶确认规则一致；可选 vision 内置视觉描述（默认 off）。",
         "inputSchema": _schema({
             "video": {"type": "string", "description": "本地视频绝对路径或 URL"},
             "tier": {"type": "string", "enum": ["minimum", "low", "medium", "high", "max", "custom"], "description": "档位，默认 low；custom 用下方自定义参数"},
@@ -531,6 +614,7 @@ TOOLS: list[dict[str, Any]] = [
             "profile": {"type": "string", "enum": ["summary", "qa", "detail"], "description": "旧版 v2.12 扫描模式（可选；与 tier/自定义参数互斥）"},
             "out": {"type": "string", "description": "可选输出目录"},
             "images": {"type": "boolean", "description": "是否回传拼图图像，默认 true"},
+            **VISION_PROPS,
         }, ["video"]),
     },
     {
@@ -629,7 +713,7 @@ def _handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
                 "protocolVersion": proto,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "vlm-watch", "version": VERSION},
-                "instructions": "AI看B站（vlm-watch）MCP：看B站视频用 vlm_watch_bili（默认低档，可传 tier/range/sheets/grid/text_budget/confirm_tier/confirm_advanced）；收藏夹列表/内容用 bili_ro_favorites(folder=\"<收藏夹标题>\")（标题或 media_id，省略 folder 列收藏夹）；热搜 bili_ro_hot；搜索 bili_ro_search；视频详情 bili_ro_video；其他只读查询用 bili_ro，各子命令参数不同。只读，不修改账号数据，不返回 Cookie。",
+                "instructions": "AI看B站（vlm-watch）MCP：看B站视频用 vlm_watch_bili（默认低档，可传 tier/range/sheets/grid/text_budget/confirm_tier/confirm_advanced；可选 vision=auto/lmstudio/openai 开启内置视觉描述，默认 off，把拼图转成文字供只读文本的模型使用）；看本地/直链视频用 vlm_watch_frames（同样支持 vision）。收藏夹列表/内容用 bili_ro_favorites(folder=\"<收藏夹标题>\")（标题或 media_id，省略 folder 列收藏夹）；热搜 bili_ro_hot；搜索 bili_ro_search；视频详情 bili_ro_video；其他只读查询用 bili_ro，各子命令参数不同。只读，不修改账号数据，不返回 Cookie。",
             }}
         if method == "ping":
             return {"jsonrpc": "2.0", "id": msg_id, "result": {}}

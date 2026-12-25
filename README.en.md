@@ -12,7 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg">
-  <a href="VERSION"><img alt="Version 2.15.6" src="https://img.shields.io/badge/version-2.15.6-blue.svg"></a>
+  <a href="VERSION"><img alt="Version 2.16.0" src="https://img.shields.io/badge/version-2.16.0-blue.svg"></a>
   <img alt="Platform: Windows | macOS | Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg">
 </p>
 
@@ -198,7 +198,7 @@ The Skill already includes all core capabilities; configure the adapter below on
 
 On Windows, set `command` to the full path to `python.exe` and `args` to `"D:/path/vlm-watch/adapters/vlm_watch_mcp.py"` (forward slashes or doubled backslashes both work), then restart the host.
 
-The adapter exposes dedicated tools such as `vlm_watch_bili`, `vlm_watch_frames`, `bili_ro_hot`, `bili_ro_search`, `bili_ro_video`, and `bili_ro_favorites`. Video tools default to the low tier and support `tier/sheets/grid/sheet_size/text_budget/sample_interval/range/confirm_tier/confirm_advanced/refresh_data`. By default, outputs are reused deterministically per BV/part under `~/.vlm-watch/mcp-runs/<BV>_p<part>/`; override this with `VLM_WATCH_MCP_OUT`. For favorite-folder contents, call `bili_ro_favorites(folder="title")` directly (title or `media_id` both work; omitting `folder` lists the folders).
+The adapter exposes dedicated tools such as `vlm_watch_bili`, `vlm_watch_frames`, `bili_ro_hot`, `bili_ro_search`, `bili_ro_video`, and `bili_ro_favorites`. Video tools default to the low tier and support `tier/sheets/grid/sheet_size/text_budget/sample_interval/range/confirm_tier/confirm_advanced/refresh_data`, plus the optional v2.16.0 visual-description arguments `vision/vision_base_url/vision_model/vision_max_tokens/vision_timeout/vision_max_sheets` (disabled by default; see “Built-in visual description fallback” below). By default, outputs are reused deterministically per BV/part under `~/.vlm-watch/mcp-runs/<BV>_p<part>/`; override this with `VLM_WATCH_MCP_OUT`. For favorite-folder contents, call `bili_ro_favorites(folder="title")` directly (title or `media_id` both work; omitting `folder` lists the folders).
 
 ### Option 3: Import as an Agent Plugins package
 
@@ -241,6 +241,33 @@ The default tier is **low**; landscape videos use 2×2 sheets and portrait video
 - Remaining budget is filled by alternating “3 top comments (skipping comments with images/GIFs) → 1 danmaku within the sampling window”; danmaku prioritize VIP gradient styles, pinned, and colored ones, while plain white ones are excluded; for niche videos with no extra content, a brief notice is returned.
 - Subtitles and ASR are saved separately as `transcript.txt` and do not count against the transcript character budget.
 - Budget accounting uses a local zero-dependency token estimator, with images and text accounted separately; see [`references/cli.md`](skills/vlm-watch/references/cli.md) for technical details.
+
+### Built-in visual description fallback (v2.16.0, off by default)
+
+For hosts whose main model never receives image pixels and only gets contact-sheet paths or placeholders: when explicitly enabled, after the contact sheets are generated the plugin calls the currently loaded local vision model (VLM, vision-language model) or an OpenAI-compatible endpoint once per sheet, turning each sheet into a concise Chinese visual description. Results go to CLI JSON `vision`, `manifest.json:vision`, and `<out>/vision.txt`; MCP text content gets a `[vision]` summary prefix while the original PNG image block is kept, and `summary.txt` is not overwritten. **Default `off`: no requests, no extra latency, and output identical to previous versions.**
+
+```sh
+# CLI: auto-selects the single loaded VLM in LM Studio (state=loaded, type=vlm)
+python skills/vlm-watch/scripts/vlm_watch.py bili "BV1xxxxxxxxx" --tier low --vision-backend lmstudio --out "./work/demo_vision"
+# Or target any OpenAI-compatible vision endpoint (model is required; API key goes only in the env var)
+python skills/vlm-watch/scripts/vlm_watch.py bili "BV1xxxxxxxxx" --vision-backend openai --vision-model "<model-id>" --vision-base-url "http://127.0.0.1:1234"
+```
+
+| Setting | CLI | MCP tool argument | Environment variable | Default |
+|---|---|---|---|---|
+| Backend | `--vision-backend` | `vision` | `VLM_WATCH_VISION_BACKEND` | `off` |
+| Base URL | `--vision-base-url` | `vision_base_url` | `VLM_WATCH_VISION_BASE_URL` | `http://127.0.0.1:1234` |
+| Model | `--vision-model` | `vision_model` | `VLM_WATCH_VISION_MODEL` | empty (auto-detect) |
+| Max output tokens | `--vision-max-tokens` | `vision_max_tokens` | `VLM_WATCH_VISION_MAX_TOKENS` | `1536` |
+| Per-sheet timeout (s) | `--vision-timeout` | `vision_timeout` | `VLM_WATCH_VISION_TIMEOUT` | `120` |
+| Max sheets to describe | `--vision-max-sheets` | `vision_max_sheets` | `VLM_WATCH_VISION_MAX_SHEETS` | `4` |
+| API key | not provided | not provided | `VLM_WATCH_VISION_API_KEY` | empty |
+
+- **Backends**: `off` disables; `lmstudio` only uses a model reported by LM Studio's management API as loaded (`state=="loaded"`) with `type=="vlm"` (multiple loaded VLMs require an explicit `model`; zero loaded VLMs is an error — never auto-loads or switches); `openai` calls any OpenAI-compatible `/v1/chat/completions` endpoint (explicit `model` required); `auto` probes the LM Studio management API first and falls back to `openai` **only on HTTP 404/405** (with an explicit `model` required), never on connection failure or timeout. The API key is read only from `VLM_WATCH_VISION_API_KEY` (PowerShell: `$env:VLM_WATCH_VISION_API_KEY='...'`) and never appears in CLI/MCP arguments, logs, or output.
+- **Config file and precedence**: the top-level `vision` object in `<VLM_WATCH_HOME>/config.json` (default `~/.vlm-watch/config.json`; override the path with `VLM_WATCH_CONFIG`). Precedence: **per-call argument > `VLM_WATCH_VISION_*` env var > config file > built-in default**; an explicit `off` overrides lower layers, and an empty `model` means “unspecified/auto” and does not override a lower non-empty value.
+- **Scope and degradation**: only `bili` / `frames` (MCP: `vlm_watch_bili` / `vlm_watch_frames`); `sharecard`, `bili-ro`, `cookie`, `files`, and `cleanup` are unchanged in this release. A vision failure never fails the main command (`vision.ok=false` plus `error_code`; contact sheets and transcript still return); sheets are processed **serially, never concurrently**, and sheets beyond `max_sheets` are marked `skipped_max_sheets`. Requests send only the contact sheet (resized in memory when longer than 1024px or larger than 4MiB; the original PNG is untouched) and neutral sheet metadata — never the Bilibili title, description, comments, danmaku, subtitles, or Cookies.
+- **Cost (opt-in) and the LM Studio 60-second limit**: off by default with zero extra latency; when enabled, each sheet costs one vision request, so it is extra latency you explicitly opt into. On the author's machine (RTX 4050 Laptop 6GB, Qwen3.8-9B IQ3_XXS, `mmproj` multimodal projector on CPU): 512px ≈ 5–10 s/sheet, 1024px / 1080×1920 ≈ 24 s+/sheet, portrait 3×3 nine-cell sheet (1024px, final prompt) 43.24 s. **In LM Studio 0.4.28 the in-chat MCP tool call has a fixed ≈60-second timeout** (`MCP error -32001: Request timed out`): a low-tier single sheet completed end-to-end in 52.77 s (`vision.elapsed_sec=48.38`) on this machine, while multiple sheets or slower models/machines will likely time out — inside LM Studio use low tier + `vision_max_sheets=1` with only one loaded VLM; for multiple sheets use the CLI or an MCP client without the 60 s cap and raise its tool timeout. The `openai` backend was smoke-tested only against LM Studio's `/v1/chat/completions` over HTTP; **a standalone third-party OpenAI-compatible vision endpoint has not been tested yet**.
+- See [`references/cli.md`](skills/vlm-watch/references/cli.md) (“视觉描述兜底”) for the full parameters, precedence, output fields, and error codes.
 
 ### Bilibili read-only queries (`bili-ro`)
 
@@ -302,6 +329,9 @@ python skills/vlm-watch/scripts/vlm_watch.py cookie qr-wait
 # 7. Artifacts and cleanup
 python skills/vlm-watch/scripts/vlm_watch.py files
 python skills/vlm-watch/scripts/vlm_watch.py cleanup --dry-run
+
+# 8. Optional: let a loaded local vision model turn contact sheets into Chinese descriptions (off by default; inside LM Studio also pass --vision-max-sheets 1)
+python skills/vlm-watch/scripts/vlm_watch.py bili "BV1xxxxxxxxx" --tier low --vision-backend lmstudio --out "./work/demo_vision"
 ```
 
 More parameters and workflows:
@@ -339,12 +369,15 @@ As long as the client can execute local commands and read files, it can call the
 **Why do medium/high/max tiers or custom parameters ask for confirmation?**
 Medium/high/max are unlocked based on a 5 seconds/frame estimate; a custom tier with more than 12 sheets, either grid side >3, a canvas >1080P, text >2048 chars, or a sampling interval outside 1–30 seconds requires `--confirm-advanced`. Without confirmation, only a notice is returned — no download or frame extraction happens. Add `--confirm-tier` or `--confirm-advanced` after the user explicitly asks for it.
 
+**My model never receives image pixels — it only gets contact-sheet paths and the transcript. What now?**
+Enable the v2.16.0 visual description fallback explicitly: `--vision-backend lmstudio` (auto-uses the loaded vision model in LM Studio) or `--vision-backend openai --vision-model "<id>"`; for MCP video tools pass `vision="lmstudio"`. Then read `<out>/vision.txt` or JSON `vision.summary` (MCP text block `[vision]` prefix). It is off by default, so there is no extra latency unless you turn it on. Note the ≈60 s MCP tool timeout in LM Studio 0.4.28: use the low tier with `vision_max_sheets=1` inside LM Studio, and use the CLI for multiple sheets.
+
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [`skills/vlm-watch/SKILL.md`](skills/vlm-watch/SKILL.md) | 30-second quick-reference card and routing for AI clients |
-| [`references/cli.md`](skills/vlm-watch/references/cli.md) | Single source of truth for common parameters, defaults, tiers, budgets, and video commands |
+| [`references/cli.md`](skills/vlm-watch/references/cli.md) | Single source of truth for common parameters, defaults, tiers, budgets, the visual description fallback, and video commands |
 | [`references/biliro.md`](skills/vlm-watch/references/biliro.md) | Single source of truth for `bili-ro` subcommands, fields, and error codes |
 | [`references/workflows-video.md`](skills/vlm-watch/references/workflows-video.md) | Video understanding and clip follow-up workflows |
 | [`references/workflows-biliro-sharecard.md`](skills/vlm-watch/references/workflows-biliro-sharecard.md) | Bilibili read-only queries and share-card workflows |
@@ -375,6 +408,7 @@ Medium/high/max are unlocked based on a 5 seconds/frame estimate; a custom tier 
     │   └── CHANGELOG.md         # Changelog
     └── scripts/
         ├── vlm_watch.py         # Main CLI
+        ├── vision_desc.py       # Optional visual description fallback (v2.16.0, off by default)
         ├── bili_ro.py           # bili-ro read-only capabilities
         ├── bili_share.py        # Share card parsing
         └── bili_qr.py           # QR code generation

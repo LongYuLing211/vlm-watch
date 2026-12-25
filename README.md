@@ -12,7 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg">
-  <a href="VERSION"><img alt="Version 2.15.6" src="https://img.shields.io/badge/version-2.15.6-blue.svg"></a>
+  <a href="VERSION"><img alt="Version 2.16.0" src="https://img.shields.io/badge/version-2.16.0-blue.svg"></a>
   <img alt="Platform: Windows | macOS | Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg">
 </p>
 
@@ -200,7 +200,7 @@ Skill 已包含全部核心能力；只有当宿主需要通过 MCP 工具调用
 
 Windows 下把 `command` 改为完整的 `python.exe` 路径、`args` 改为 `"D:/路径/vlm-watch/adapters/vlm_watch_mcp.py"`（正斜杠或双反斜杠均可），保存后重启宿主。
 
-适配器提供常用专用工具：`vlm_watch_bili`、`vlm_watch_frames`、`bili_ro_hot`、`bili_ro_search`、`bili_ro_video`、`bili_ro_favorites` 等；视频工具默认低档，支持 `tier/sheets/grid/sheet_size/text_budget/sample_interval/range/confirm_tier/confirm_advanced/refresh_data`。默认输出目录按 BV/分P 稳定复用到 `~/.vlm-watch/mcp-runs/<BV>_p<分P>/`，可用 `VLM_WATCH_MCP_OUT` 覆盖。收藏夹内容直接调用 `bili_ro_favorites(folder="标题")` 即可，标题或 `media_id` 均可，省略 `folder` 会列出收藏夹。
+适配器提供常用专用工具：`vlm_watch_bili`、`vlm_watch_frames`、`bili_ro_hot`、`bili_ro_search`、`bili_ro_video`、`bili_ro_favorites` 等；视频工具默认低档，支持 `tier/sheets/grid/sheet_size/text_budget/sample_interval/range/confirm_tier/confirm_advanced/refresh_data`，以及 v2.16.0 默认关闭的可选视觉描述参数 `vision/vision_base_url/vision_model/vision_max_tokens/vision_timeout/vision_max_sheets`（见下文「内置视觉描述兜底」）。默认输出目录按 BV/分P 稳定复用到 `~/.vlm-watch/mcp-runs/<BV>_p<分P>/`，可用 `VLM_WATCH_MCP_OUT` 覆盖。收藏夹内容直接调用 `bili_ro_favorites(folder="标题")` 即可，标题或 `media_id` 均可，省略 `folder` 会列出收藏夹。
 
 ### 方式三：导入为 Agent Plugins 插件包
 
@@ -243,6 +243,33 @@ Windows 下把 `command` 改为完整的 `python.exe` 路径、`args` 改为 `"D
 - 剩余预算按「热评 3 条（跳过带图片/GIF 的评论）→ 采样时间窗内弹幕 1 条」轮流追加；弹幕优先大会员渐变样式、置顶、带色，普通白色剔除；冷门视频没有额外内容时简短告知。
 - 字幕与 ASR 另存 `transcript.txt`，不计入文字稿字数预算。
 - 预算统计采用本地零依赖 Token 估算，图像与文本分开记账；技术细节见 [`references/cli.md`](skills/vlm-watch/references/cli.md)。
+
+### 内置视觉描述兜底（v2.16.0，默认关闭）
+
+给“宿主主模型收不到图片像素，只拿到拼图路径或占位符”的场景用：显式开启后，插件在拼图生成后逐张调用当前已加载的本地视觉模型（VLM，视觉语言模型）或 OpenAI 兼容端点，把每张拼图转成中文画面描述，写入 CLI JSON `vision`、`manifest.json:vision` 与 `<out>/vision.txt`；MCP 文本内容块前加 `[vision]` 摘要，原 PNG 图片块照常保留，`summary.txt` 不被覆盖。**默认 `off`：不开启时不发请求、不增加耗时，输出与旧版一致。**
+
+```sh
+# CLI：LM Studio 已加载一个 VLM（state=loaded、type=vlm）时自动选它
+python skills/vlm-watch/scripts/vlm_watch.py bili "BV1xxxxxxxxx" --tier low --vision-backend lmstudio --out "./work/demo_vision"
+# 或指向任意 OpenAI 兼容视觉端点（必须显式指定模型；API key 只放环境变量）
+python skills/vlm-watch/scripts/vlm_watch.py bili "BV1xxxxxxxxx" --vision-backend openai --vision-model "<model-id>" --vision-base-url "http://127.0.0.1:1234"
+```
+
+| 配置项 | CLI | MCP 工具参数 | 环境变量 | 默认值 |
+|---|---|---|---|---|
+| 后端 | `--vision-backend` | `vision` | `VLM_WATCH_VISION_BACKEND` | `off` |
+| 服务地址 | `--vision-base-url` | `vision_base_url` | `VLM_WATCH_VISION_BASE_URL` | `http://127.0.0.1:1234` |
+| 模型 | `--vision-model` | `vision_model` | `VLM_WATCH_VISION_MODEL` | 空（自动探测） |
+| 最大生成词元 | `--vision-max-tokens` | `vision_max_tokens` | `VLM_WATCH_VISION_MAX_TOKENS` | `1536` |
+| 单张超时（秒） | `--vision-timeout` | `vision_timeout` | `VLM_WATCH_VISION_TIMEOUT` | `120` |
+| 最多描述拼图数 | `--vision-max-sheets` | `vision_max_sheets` | `VLM_WATCH_VISION_MAX_SHEETS` | `4` |
+| API key（接口密钥） | 不提供 | 不提供 | `VLM_WATCH_VISION_API_KEY` | 空 |
+
+- **后端**：`off` 关闭；`lmstudio` 只使用 LM Studio 管理接口中已加载（`state=="loaded"`）且 `type=="vlm"` 的模型（多个需显式 `model`，0 个直接报错，不自动加载/切换）；`openai` 调用任意 OpenAI 兼容 `/v1/chat/completions`（必须显式 `model`）；`auto` 先探测 LM Studio 管理接口，**仅 HTTP 404/405** 才回退 `openai`（此时必须显式 `model`），连接失败或超时不回退。API key 只从环境变量 `VLM_WATCH_VISION_API_KEY` 读取（PowerShell：`$env:VLM_WATCH_VISION_API_KEY='...'`），不进命令行/MCP 参数/日志/输出。
+- **配置文件与优先级**：`<VLM_WATCH_HOME>/config.json` 顶层 `vision` 段（默认 `~/.vlm-watch/config.json`，可用 `VLM_WATCH_CONFIG` 改路径）；优先级 **单次调用参数 > 环境变量 `VLM_WATCH_VISION_*` > 配置文件 > 内置默认值**；显式 `off` 覆盖下层，空 `model` 视为“未指定/自动”不覆盖下层非空值。
+- **覆盖范围与降级**：仅 `bili` / `frames`（MCP 仅 `vlm_watch_bili` / `vlm_watch_frames`）；`sharecard`、`bili-ro`、`cookie`、`files`、`cleanup` 首版不接入。视觉失败不会使主流程失败（返回 `vision.ok=false` 与 `error_code`，拼图与文字稿照常返回）；多张**串行不并发**，超出 `max_sheets` 的拼图明确标 `skipped_max_sheets`。请求只发送拼图（长边 >1024px 或 >4MiB 时在内存缩放，原 PNG 不改）与中性拼图元数据，不发送 B站标题、简介、评论、弹幕、字幕或 Cookie。
+- **耗时（opt-in）与 LM Studio 60 秒限制**：默认关闭零额外耗时；开启后每张拼图一次视觉请求，属于主动开启的额外耗时。作者本机（RTX 4050 Laptop 6GB、Qwen3.8-9B IQ3_XXS、`mmproj` 多模态投影器在 CPU）实测：512px 约 5–10 秒/张，1024px / 1080×1920 约 24 秒以上/张，3×3 竖屏 9 格（1024px、最终提示词）单张 43.24 秒。**LM Studio 0.4.28 聊天内 MCP 工具调用约 60 秒固定超时**（超时显示 `MCP error -32001: Request timed out`）：本机低档单张整条实测 52.77 秒（`vision.elapsed_sec=48.38`）得以通过，多张或较慢模型/机器很可能超时——在 LM Studio 里建议低档单张 + `vision_max_sheets=1` 且只加载一个 VLM；需要多张时用 CLI 或不受 60 秒限制的 MCP 客户端，并提高客户端工具超时。`openai` 后端只在 LM Studio 的 `/v1/chat/completions` 上做过协议层冒烟，**独立 OpenAI 兼容视觉端点尚未实测**。
+- 完整参数、优先级、输出字段与错误码以 [`references/cli.md`](skills/vlm-watch/references/cli.md)「视觉描述兜底」为准。
 
 ### B站只读查询（`bili-ro`）
 
@@ -304,6 +331,9 @@ python skills/vlm-watch/scripts/vlm_watch.py cookie qr-wait
 # 7. 产物与清理
 python skills/vlm-watch/scripts/vlm_watch.py files
 python skills/vlm-watch/scripts/vlm_watch.py cleanup --dry-run
+
+# 8. 可选：让已加载的本地视觉模型把拼图转成中文描述（默认 off；LM Studio 聊天里建议再加 --vision-max-sheets 1）
+python skills/vlm-watch/scripts/vlm_watch.py bili "BV1xxxxxxxxx" --tier low --vision-backend lmstudio --out "./work/demo_vision"
 ```
 
 更多参数和场景见：
@@ -341,12 +371,15 @@ python skills/vlm-watch/scripts/vlm_watch.py cleanup --dry-run
 **为什么使用中/高/最高档或自定义参数时会让我确认？**
 中/高/最高按 5 秒/帧估算是否足够解锁；自定义档张数 >12、网格任一边 >3、画布 >1080P、文字 >2048 字或采样间隔不在 1–30 秒时需要 `--confirm-advanced`。未确认时只返回提示，不下载、不抽帧。用户明确要求后再加 `--confirm-tier` 或 `--confirm-advanced`。
 
+**我的模型收不到图片像素，只能拿到拼图路径和文字稿怎么办？**
+显式开启 v2.16.0 的视觉描述兜底：`--vision-backend lmstudio`（LM Studio 已加载视觉模型时自动使用）或 `--vision-backend openai --vision-model "<id>"`；MCP 视频工具传 `vision="lmstudio"`。完成后读 `<out>/vision.txt` 或 JSON `vision.summary`（MCP 文本块 `[vision]` 前缀）即可；默认关闭，不会产生额外耗时。注意 LM Studio 0.4.28 聊天内 MCP 工具约 60 秒超时，建议低档单张并设 `vision_max_sheets=1`，多张请用 CLI。
+
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
 | [`skills/vlm-watch/SKILL.md`](skills/vlm-watch/SKILL.md) | 30 秒速查卡与路由，供 AI 客户端加载 |
-| [`references/cli.md`](skills/vlm-watch/references/cli.md) | 通用参数、默认值、档位、预算与视频命令的唯一权威 |
+| [`references/cli.md`](skills/vlm-watch/references/cli.md) | 通用参数、默认值、档位、预算、视觉描述兜底与视频命令的唯一权威 |
 | [`references/biliro.md`](skills/vlm-watch/references/biliro.md) | `bili-ro` 子命令、字段与错误码的唯一权威 |
 | [`references/workflows-video.md`](skills/vlm-watch/references/workflows-video.md) | 视频理解与片段补看流程 |
 | [`references/workflows-biliro-sharecard.md`](skills/vlm-watch/references/workflows-biliro-sharecard.md) | B站只读查询与分享卡流程 |
@@ -377,6 +410,7 @@ python skills/vlm-watch/scripts/vlm_watch.py cleanup --dry-run
     │   └── CHANGELOG.md         # 更新日志
     └── scripts/
         ├── vlm_watch.py         # 主 CLI
+        ├── vision_desc.py       # 可选视觉描述兜底（v2.16.0，默认 off）
         ├── bili_ro.py           # bili-ro 只读能力
         ├── bili_share.py        # 分享卡解析
         └── bili_qr.py           # 二维码生成

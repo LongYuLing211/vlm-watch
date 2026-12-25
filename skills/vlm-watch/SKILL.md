@@ -1,10 +1,10 @@
 ---
 name: vlm-watch
-description: 当用户想按档位总结或定位B站/本地视频、指定时间段细看、调整采样档位与文字稿预算，或只读查看B站账号、投稿/收藏、追番、投币/点赞、关注/粉丝、消息中心、搜索筛选、热搜、首页与相关推荐、视频标签封面、动态图文/专栏、评论图片/GIF，或解析B站分享卡片/截图时使用。
+description: 当用户想按档位总结或定位B站/本地视频、指定时间段细看、调整采样档位与文字稿预算，或宿主收不到图片像素需要让已加载的本地视觉模型/OpenAI兼容端点把拼图转成中文描述，或只读查看B站账号、投稿/收藏、追番、投币/点赞、关注/粉丝、消息中心、搜索筛选、热搜、首页与相关推荐、视频标签封面、动态图文/专栏、评论图片/GIF，或解析B站分享卡片/截图时使用。
 metadata:
   display_name: AI看B站
-  display_description: 「AI看B站」把B站/本地视频变成带时间码的拼图与结构化文字稿：固定五档与自定义采样（张数/网格/画布/文本预算/间隔/时间段/确认进阶）、自动补帧标“补”、5秒/帧解锁拦截、热评与采样帧弹幕轮流分配、必填字段优先裁剪、共享原始数据缓存与配额；并支持只读B站查询（资料/投稿/收藏/追番/投币点赞/播放数/关注粉丝/消息/搜索/热搜/推荐/视频图文/评论图片与GIF）、分享卡解析与落盘清理；固定档源最高720P，仅自定义可1080P（不抓4K/8K），HEVC+64K音频。
-  version: "2.15.6"
+  display_description: 「AI看B站」把B站/本地视频变成带时间码的拼图与结构化文字稿：固定五档与自定义采样（张数/网格/画布/文本预算/间隔/时间段/确认进阶）、自动补帧标“补”、5秒/帧解锁拦截、热评与采样帧弹幕轮流分配、必填字段优先裁剪、共享原始数据缓存与配额；v2.16.0 新增默认关闭的视觉描述兜底（bili/frames 的 --vision-backend 或 MCP 的 vision），可调用已加载的本地视觉模型或 OpenAI 兼容端点把每张拼图转成中文描述；并支持只读B站查询（资料/投稿/收藏/追番/投币点赞/播放数/关注粉丝/消息/搜索/热搜/推荐/视频图文/评论图片与GIF）、分享卡解析与落盘清理；固定档源最高720P，仅自定义可1080P（不抓4K/8K），HEVC+64K音频。
+  version: "2.16.0"
   icon: ./assets/icon.png
 ---
 # AI看B站（原 VLM 看视频）
@@ -33,6 +33,7 @@ metadata:
 - **源视频与清晰度**：固定档源最高 **720P**（无 720P 自动落到 ≤720P 的最高流，兼容 480P/360P），显式 `--resolution >720` 报错并提示改 custom；仅 `--tier custom` 可 `--resolution 1080`（默认仍 720P）；全局最高 **1080P**，不下载 4K/8K。HEVC 优先 + 64K 音频（`--video-codec/--audio-quality` 可调）。档位模式源视频/字幕共享缓存在 `~/.vlm-watch/cache/videos/<BV>_p<分P>_<上限>p_<编码>_<音频>k.{mp4,srt}`，各档位/各 `--out` 复用同一份，`<out>` 下不再放 `downloads/` 视频；`cleanup` 可清缓存。
 - **共享数据缓存与精简产物（v2.15.0）**：B站元数据/弹幕/字幕/分段 VIP 弹幕/热评原始候选共享缓存在 `~/.vlm-watch/cache/bili/<BV>_p<分P>/`（`meta.json/danmaku.json/seg_<n>.json/subtitle.srt/comments_raw.json`），跨档位/跨 `<out>` 复用；`--refresh-data` 强制刷新。档位模式 `<out>` 只留 `manifest.json/summary.txt/transcript.*/sheets/`（不再写 `bili_meta.json/danmaku.*/manifest.txt`），JSON `data_cache` 记录来源 `api/cache`。缓存默认 **1GB LRU**（`VLM_WATCH_CACHE_MAX_MB`，0 关闭），`cleanup` 可清；其余媒体缓存统一在 `~/.vlm-watch/cache/media/`。
 - **旧版兼容**：显式 `--profile/--preset/--quality/--max-frames/--overview/--with-danmaku/--with-timeline/--manifest/--min-gap/--scene-cut-gap/--scan-fps/--tokens-per-frame` 走 v2.12 旧扫描模式，不能与档位参数混用；新任务优先档位模式。
+- **视觉描述兜底（v2.16.0，默认 off）**：仅 `bili`/`frames` 显式传 `--vision-backend auto|lmstudio|openai`（MCP 工具参数 `vision`，另有 `vision_base_url/vision_model/vision_max_tokens/vision_timeout/vision_max_sheets`）才在拼图后逐张调用已加载视觉模型/OpenAI 兼容端点，输出 JSON `vision`、`manifest.json:vision` 与 `<out>/vision.txt`，MCP 文本前加 `[vision]`；默认关闭、零额外耗时，失败不影响主流程。这是 opt-in 额外耗时（本机 1024px 约 43–48s/张）；参数/配置/优先级/错误码唯一权威见 `cli.md`「视觉描述兜底」。**LM Studio 0.4.28 聊天内 MCP 工具约 60 秒超时：建议低档单张 + `vision_max_sheets=1` 且只加载一个 VLM；多张用 CLI 或无 60s 限制的客户端。**
 - **产物与登录**：`files`；`cleanup --dry-run`；`cookie status`（扫码 `cookie qr-start` → 立即 `qr-wait`）。
 
 **3 条红线**
@@ -51,7 +52,7 @@ metadata:
 
 ## 视频必做步骤
 1. **取回**：`bili`/`frames`，记下 `<out>`。若返回 `tier_locked` 或 `advanced_confirmation_required`，原样概括原因/可用档位并等用户确认；确认后分别加 `--confirm-tier` 或 `--confirm-advanced` 重跑，不擅自绕过。
-2. **读文字稿+看图**：先读 `<out>/summary.txt`（或 JSON `summary_text`），再逐张看 `sheets/sheet_*.png`（格上 `#帧号 时间码`，带 `补` 为加密补帧）；完整结构在 `manifest.json`。不得把 `summary.txt` 说成模型总结。
+2. **读文字稿+看图**：先读 `<out>/summary.txt`（或 JSON `summary_text`），再逐张看 `sheets/sheet_*.png`（格上 `#帧号 时间码`，带 `补` 为加密补帧）；完整结构在 `manifest.json`。不得把 `summary.txt` 说成模型总结。若显式开启视觉并有 `vision.txt`/JSON `vision`（MCP 文本前缀 `[vision]`），可用其中中文画面描述；未开启视觉且宿主收不到图片像素时，明说看不到画面而不是编造。
 3. **字幕**：需要台词时看 `transcript_file`（`transcript.txt`）或用 `transcript` 切片；无字幕/未开 ASR 时明说，不编造。
 4. **补看**：细看时段用 `bili/frames --tier custom --range START-END --out <新目录>`，或对清单帧 `zoom`/`frame`；不要对档位产物用旧 `range`。
 5. **作答**：结论带 `[mm:ss]`/`[mm:ss–mm:ss]`，镜头用 `#帧号 @ 时间码`；只依据所见画面/文字稿/台词/弹幕（弹幕须标「弹幕」，ASR 标「本地语音识别，非官方字幕」）。

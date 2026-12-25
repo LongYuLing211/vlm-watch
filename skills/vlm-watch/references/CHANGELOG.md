@@ -1,5 +1,15 @@
 # AI看B站（vlm-watch）更新日志
 
+## 2.16.0 — 内置视觉描述兜底（默认关闭，opt-in）
+
+- 新增 `skills/vlm-watch/scripts/vision_desc.py`，并在 `vlm_watch.py`（`bili` / `frames`，含旧扫描模式）与 `adapters/vlm_watch_mcp.py`（`vlm_watch_bili` / `vlm_watch_frames`）接入；其他命令与工具保持原样。
+- 默认 `off`，原有默认行为、输出字段与耗时不变。显式开启后，在拼图生成后串行逐张调用视觉模型生成中文描述，写入 CLI JSON `vision`、`manifest.json:vision`、`<out>/vision.txt`，并在非 JSON stdout 追加“画面描述”、MCP 文本内容块加 `[vision]` 前缀（原 PNG 图片块保留，不覆盖 `summary.txt`，base64 不落盘）。
+- 参数：CLI `--vision-backend/--vision-base-url/--vision-model/--vision-max-tokens/--vision-timeout/--vision-max-sheets`；MCP `vision/vision_base_url/vision_model/vision_max_tokens/vision_timeout/vision_max_sheets`；环境变量 `VLM_WATCH_VISION_*`；API key 只走 `VLM_WATCH_VISION_API_KEY`，不进命令行/MCP/日志/输出。默认 `backend=off`、`base_url=http://127.0.0.1:1234`、`model=""`（自动）、`max_tokens=1536`、`timeout=120`、`max_sheets=4`；配置文件为 `<VLM_WATCH_HOME>/config.json`（或 `VLM_WATCH_CONFIG`）的顶层 `vision` 段；优先级为单次调用参数 > 环境变量 > 配置文件 > 默认值，显式 `off` 覆盖下层，空 `model` 不覆盖下层。
+- 后端语义：`lmstudio` 只从 `GET /api/v0/models` 选 `state=="loaded"` 且 `type=="vlm"` 的已加载视觉模型（多个需显式 `model` 匹配，0 个报 `no_loaded_vlm`，不自动加载/切换）；`openai` 必须显式 `model`，调用 `POST {base_url}/v1/chat/completions`；`auto` 先探测 LM Studio 管理接口，仅 HTTP 404/405 才回退 `openai`（且必须显式 `model`），连接失败/超时不回退。
+- 隐私与降级：请求只发送拼图（长边 >1024px 或 >4MiB 时在内存重采样，原 PNG 不改）与中性拼图元数据，不发送 B 站标题/简介/评论/弹幕/字幕/Cookie；视觉失败不使主流程失败，返回 `vision.ok=false` 与 `error_code`；超出 `max_sheets` 记 `skipped_max_sheets`，`connect_failed`/`timeout` 后剩余拼图记 `skipped_after_error`；多张串行不并发。
+- 实测与限制：作者本机（RTX 4050 Laptop 6GB、Qwen3.8-9B IQ3_XXS、`mmproj` 在 CPU）3×3 竖屏 9 格、1024px 长边、最终提示词单张 `43.24s`（`prompt_tokens=1194, completion_tokens=347`）；LM Studio 0.4.28 build 2 聊天内嵌套调用 `vlm_watch_bili(target="BV1GxUjzgELA", tier="low", vision="lmstudio")` 整条 `52.77s`（`vision.elapsed_sec=48.38`），主模型仅凭文本正确答出 6 格带“补”（格 1/3/4/5/7/8）、水印 `Rocky`、衣袖粉色偏淡紫。LM Studio 0.4.28 的 MCP 工具调用约 60 秒固定超时（超时 `MCP error -32001: Request timed out`），建议 LM Studio 内低档单张 + `vision_max_sheets=1`；多张用 CLI 或无 60s 限制的客户端。`openai` 后端只在 LM Studio `http://127.0.0.1:1234/v1/chat/completions` 显式指定模型做过协议层冒烟（`frames samples/demo.mp4 --tier low`：`vision.ok=true`、`model_state=configured`、1920×1080→1024×576、114.46s、`usage prompt_tokens=1057/completion_tokens=1215`，未附带 `reasoning_effort` 故思考型模型更慢/更耗词元）与 mock 覆盖，**独立 OpenAI 兼容视觉端点未测**；`selftest` 含配置优先级、三种后端、错误码与降级 mock 用例。
+- 同步更新 `VERSION`/`plugin.json`/`SKILL.md`/`README.md`/`README.en.md`/`references/cli.md`/`references/workflows-video.md`/`references/CHANGELOG.md` 与版本号；`docs` 写明 opt-in 额外耗时与 60 秒 MCP 超时限制。
+
 ## 2.15.6 — 更换双手捧 B 图标
 
 - 将 Skill / README 展示图标 `skills/vlm-watch/assets/icon.png` 从旧版紫色胶片眼睛图标替换为“双手上下合捧 B”的奶油底图标（512×512 PNG，由 1536×1536 原图重采样，≤500 KB）；无依赖或行为变更。

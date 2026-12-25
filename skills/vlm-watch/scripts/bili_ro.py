@@ -1238,7 +1238,7 @@ def _missing(field: str, reason: str, label: str = "") -> dict:
 
 
 class BiliRO:
-    def __init__(self, cookie: str | None = None, version: str = "2.15.6", timeout: int = 20,
+    def __init__(self, cookie: str | None = None, version: str = "2.16.0", timeout: int = 20,
                  record_file=None):
         self.cookie = sanitize_cookie(cookie)
         self.has_cookie = bool(self.cookie)
