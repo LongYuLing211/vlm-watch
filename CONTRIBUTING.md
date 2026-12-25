@@ -13,7 +13,7 @@
 在仓库根目录执行（macOS/Linux 请用 `python3`）：
 
 ```sh
-python -m py_compile skills/vlm-watch/scripts/vlm_watch.py skills/vlm-watch/scripts/vision_desc.py skills/vlm-watch/scripts/bili_ro.py skills/vlm-watch/scripts/bili_share.py skills/vlm-watch/scripts/bili_qr.py adapters/vlm_watch_mcp.py
+python -m py_compile skills/vlm-watch/scripts/vlm_watch.py skills/vlm-watch/scripts/bili_ro.py skills/vlm-watch/scripts/bili_share.py skills/vlm-watch/scripts/bili_qr.py adapters/vlm_watch_mcp.py
 python skills/vlm-watch/scripts/vlm_watch.py selftest
 python skills/vlm-watch/scripts/bili_ro.py selftest
 python -c "import sys; sys.path.insert(0, 'skills/vlm-watch/scripts'); import bili_share; raise SystemExit(bili_share.selftest() or 0)"

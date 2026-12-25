@@ -90,10 +90,9 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 from bili_qr import encode_qr_matrix  # noqa: E402  (同目录纯标准库 QR 编码器)
-import vision_desc as _vision  # noqa: E402  (同目录纯标准库可选视觉描述模块)
 
 SCHEMA = "vlm-watch/1"
-PLUGIN_VERSION = "2.16.0"
+PLUGIN_VERSION = "2.15.6"
 LEDGER_NAME = "budget_ledger.json"
 LEDGER_SCHEMA = "vlm-watch-budget/1"
 BUDGET_SCOPE = "command-output"   # 预算/账本只覆盖命令产物，不含 SKILL/文档/重复读图
@@ -355,7 +354,7 @@ def _lean_frames_payload(payload: dict) -> dict:
             "transcript_segments", "transcript_source", "none_reason", "notes", "overview",
             "token_budget", "budget_remaining", "quality", "preset", "profile", "manifest_mode",
             "lean", "ledger", "dry_run", "include_danmaku", "include_timeline", "selection_scheme",
-            "estimate_scale", "scope", "estimated", "effective", "vision")
+            "estimate_scale", "scope", "estimated", "effective")
     slim = {k: payload[k] for k in keys if k in payload}
     if "bilibili" in payload and isinstance(payload["bilibili"], dict):
         b = payload["bilibili"]
@@ -7042,7 +7041,7 @@ def run_frames(video: Path, out: Path, preset: str, quality: str, max_frames: in
     if old.exists():
         for p_old in old.glob("sheet_*.png"):
             p_old.unlink()
-    for stale in ("transcript.json", "transcript.srt", "transcript.txt", "vision.txt"):
+    for stale in ("transcript.json", "transcript.srt", "transcript.txt"):
         sp = out / stale
         if sp.exists():
             sp.unlink()
@@ -7255,10 +7254,6 @@ def _summary_lines(manifest: dict, summary: dict, transcript_printed: bool = Fal
             lines.append("本地 ASR: 视频无音轨，无法转写")
         elif asr.get("status") == "off":
             lines.append("本地 ASR: 已关闭（--asr off）")
-    if isinstance(summary.get("vision"), dict):
-        vt = _vision.format_vision_text(summary["vision"])
-        if vt:
-            lines.extend(["", *vt.splitlines()])
     return lines
 
 
@@ -7325,7 +7320,6 @@ def _cmd_frames_impl(args) -> int:
         print(f"ERROR: 选帧/拼图失败: {e}")
         return 2
     if not summary.get("dry_run"):
-        _legacy_attach_vision(args, out, manifest, summary)
         register_artifact(out, category="output", kind="dir")
     print(_render_out(manifest, summary))
     return 0
@@ -7984,80 +7978,6 @@ def _tier_hint_print(obj: dict, args) -> None:
         print("需要确认: " + "；".join(obj.get("reasons") or []) + "。未下载、未抽帧；加 --confirm-advanced 确认执行。")
 
 
-def _vision_explicit_from_args(args) -> dict:
-    """收集本次 CLI/MCP 显式视觉参数（未传的键不填，交给环境变量/配置文件）。"""
-    src = (
-        ("vision_backend", "backend"),
-        ("vision_base_url", "base_url"),
-        ("vision_model", "model"),
-        ("vision_max_tokens", "max_tokens"),
-        ("vision_timeout", "timeout"),
-        ("vision_max_sheets", "max_sheets"),
-    )
-    out = {}
-    for attr, key in src:
-        if hasattr(args, attr):
-            val = getattr(args, attr)
-            if val is not None:
-                out[key] = val
-    return out
-
-
-def _run_vision_for_cli(args, sheets: list[dict], out: Path, *, frames: list[dict] | None,
-                        tier: str, layout: str, dry_run: bool = False):
-    """可选视觉描述的 CLI 共享入口；默认 off 时返回 None，不改变任何既有输出。"""
-    explicit = _vision_explicit_from_args(args)
-    if not explicit:
-        # 仍可能由 VLM_WATCH_VISION_* 或 config.json 的 vision 段开启
-        explicit = None
-    try:
-        return _vision.describe_sheets(
-            sheets, out_dir=out, frames=frames, tier=tier, layout=layout,
-            explicit=explicit, dry_run=dry_run,
-        )
-    except Exception as exc:  # noqa: BLE001  (视觉兜底绝不能拖垮主流程)
-        cfg_base = _vision.resolve_config(explicit)
-        return _vision._error_result(cfg_base, "vision_failed", f"{type(exc).__name__}: {exc}",
-                                     started=time.time(), summary="")
-
-
-def _write_vision_txt(out: Path, vision: dict) -> None:
-    try:
-        (out / "vision.txt").write_text(_vision.format_vision_text(vision) + "\n", encoding="utf-8")
-    except OSError:
-        pass
-
-
-def _legacy_attach_vision(args, out: Path, manifest: dict, summary: dict) -> None:
-    """旧扫描模式（--profile/--preset 等）也支持显式视觉描述；默认 off 零改动。"""
-    if not isinstance(manifest, dict) or not isinstance(summary, dict):
-        return
-    sheets = manifest.get("sheets")
-    if not isinstance(sheets, list):
-        return
-    cfg = manifest.get("config") if isinstance(manifest.get("config"), dict) else {}
-    tier_v = str(getattr(args, "profile", None) or cfg.get("quality") or "legacy")
-    layout_v = str(cfg.get("layout") or "")
-    frames_v = manifest.get("frames") if isinstance(manifest.get("frames"), list) else []
-    vision_v = _run_vision_for_cli(args, sheets, out, frames=frames_v, tier=tier_v,
-                                   layout=layout_v, dry_run=False)
-    if vision_v is None:
-        return
-    manifest["vision"] = vision_v
-    summary["vision"] = vision_v
-    _write_vision_txt(out, vision_v)
-    try:
-        extra_tok = estimate_text_tokens(_vision.format_vision_text(vision_v))
-        summary["tokens_est_text"] = int(summary.get("tokens_est_text") or 0) + extra_tok
-        summary["tokens_est_total"] = int(summary.get("tokens_est_image") or 0) + int(summary["tokens_est_text"])
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        save_manifest(out, manifest, cfg.get("manifest_mode"))
-    except Exception:  # noqa: BLE001
-        pass
-
-
 def _cmd_tier_video(args, cmd: str) -> int:
     """档位模式统一入口（bili/frames）：固定档/自定义、解锁拦截、补帧、时间段、文字稿。"""
     src = getattr(args, "target", None) or getattr(args, "video", "")
@@ -8398,7 +8318,7 @@ def _cmd_tier_video(args, cmd: str) -> int:
         if old_sheets.exists():
             for p_old in old_sheets.glob("sheet_*.png"):
                 p_old.unlink()
-        for stale in ("transcript.json", "transcript.srt", "transcript.txt", "vision.txt"):
+        for stale in ("transcript.json", "transcript.srt", "transcript.txt"):
             sp = out / stale
             if sp.exists():
                 try: sp.unlink()
@@ -8434,11 +8354,6 @@ def _cmd_tier_video(args, cmd: str) -> int:
             asr_info = {"status": "skipped_pure_text", "engine": None}
     except Exception as e:
         notes.append(f"字幕/ASR 处理失败（不影响档位文字稿）：{exc_brief(e)}")
-    # 可选内置视觉描述（默认 off 返回 None；失败只写入 vision.ok=false，不影响主流程）
-    vision_result = _run_vision_for_cli(
-        args, sheets, out, frames=frames, tier=str(cfg["tier"]), layout=("portrait" if portrait else "landscape"),
-        dry_run=dry_run,
-    )
     img_tok = sum(int(s["tokens_est"]) for s in sheets)
     # 输出排版（先计算最终打印文本，再计文本 token）
     compact_arg = bool(getattr(args, "compact", False)) or lean_enabled()
@@ -8479,11 +8394,6 @@ def _cmd_tier_video(args, cmd: str) -> int:
                 ls.append(f"提示: {nt}")
         if dry_run:
             ls.append(f"dry-run 估算：{len(frames)} 帧 / {len(sheets)} 张拼图（未出图/未写文件/未记账）")
-        if isinstance(vision_result, dict):
-            vt = _vision.format_vision_text(vision_result)
-            if vt:
-                ls.append("")
-                ls.extend(vt.splitlines())
         return "\n".join(ls)
     # 预算与账本（使用与旧版一致的账本文件）
     if token_budget_applied is not None:
@@ -8524,8 +8434,6 @@ def _cmd_tier_video(args, cmd: str) -> int:
         "transcript_segments": len(segs), "transcript_source": tsrc, "asr": asr_info,
         "transcript_file": str(out / "transcript.txt") if (segs and not dry_run) else None,
     }
-    if isinstance(vision_result, dict):
-        summary_obj["vision"] = vision_result
     if is_bili and isinstance((meta or {}).get("data_cache"), dict):
         summary_obj["data_cache"] = meta["data_cache"]
     if getattr(args, "json", False):
@@ -8583,9 +8491,6 @@ def _cmd_tier_video(args, cmd: str) -> int:
         if meta is not None:
             manifest["bilibili"] = meta
             manifest["data_cache"] = meta.get("data_cache")
-        if isinstance(vision_result, dict):
-            manifest["vision"] = vision_result
-            _write_vision_txt(out, vision_result)
         (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
         if segs:
             (out / "transcript.json").write_text(json.dumps(segs, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -9320,7 +9225,6 @@ def _cmd_bili_impl(args) -> int:
         print(f"ERROR: 选帧/拼图失败: {e}")
         return 2
     if not summary.get("dry_run"):
-        _legacy_attach_vision(args, out, manifest, summary)
         register_artifact(out, category="output", kind="dir")
     print(_render_out(manifest, summary))
     return 0
@@ -12081,8 +11985,6 @@ def selftest() -> int:
         shutil.rmtree(_td215, ignore_errors=True)
     _missing = _tool_missing_message("ffmpeg")
     assert "winget install Gyan.FFmpeg" in _missing and "VLM_WATCH_FFMPEG" in _missing
-    # 内置视觉描述模块（mock HTTP，不接触真实 LM Studio / 不联网）
-    _vision.selftest()
     print("selftest OK")
     return 0
 
@@ -12259,25 +12161,6 @@ def _add_tier_args(sp: argparse.ArgumentParser) -> None:
                     help="忽略共享原始缓存，强制刷新 B站元数据/热评并重取采样帧所在分段的 VIP 弹幕")
 
 
-def _add_vision_args(sp: argparse.ArgumentParser) -> None:
-    """可选内置视觉描述（拼图 → 文字）参数；仅 bili/frames。默认 off，不改变旧输出。"""
-    sp.add_argument("--vision-backend", choices=list(_vision.VISION_BACKENDS), default=None, metavar="BACKEND",
-                    help="内置视觉描述后端（默认 off，可用 VLM_WATCH_VISION_BACKEND 或 config.json 的 vision.backend 设置）："
-                         "off 关闭；auto 先探测 LM Studio 管理接口，非 LM Studio 端点回退 openai；"
-                         "lmstudio 仅用当前已加载 VLM；openai 调用任意 OpenAI 兼容视觉端点")
-    sp.add_argument("--vision-base-url", default=None, metavar="URL",
-                    help="视觉服务地址（默认 http://127.0.0.1:1234；也可设 VLM_WATCH_VISION_BASE_URL / config.json vision.base_url）")
-    sp.add_argument("--vision-model", default=None, metavar="ID",
-                    help="视觉模型 id：不填时 lmstudio/auto 自动使用唯一已加载 VLM；有多个已加载 VLM 时必须显式指定；"
-                         "openai 后端必填（空字符串视为未指定，不覆盖下层非空值）")
-    sp.add_argument("--vision-max-tokens", type=_nonneg_int_arg, default=None, metavar="N",
-                    help="视觉描述最大生成词元数（默认 1536；思考模型正文为空时会提高上限并重试一次）")
-    sp.add_argument("--vision-timeout", type=_nonneg_float, default=None, metavar="SEC",
-                    help="单次视觉请求超时秒数（默认 120）")
-    sp.add_argument("--vision-max-sheets", type=_nonneg_int_arg, default=None, metavar="N",
-                    help="最多描述拼图张数（默认 4，与 MCP 回传图片上限一致；超出会明确标明未描述）")
-
-
 def _add_comment_media_args(sp: argparse.ArgumentParser) -> None:
     sp.add_argument("--no-comment-media", action="store_true",
                     help="不下载评论图片/GIF，只保留 pictures 元数据（省网络/磁盘）")
@@ -12359,7 +12242,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_manifest_args(f)
     _add_budget_profile_args(f)
     _add_tier_args(f)
-    _add_vision_args(f)
     f.add_argument("--asr", choices=["auto", "off"], default="auto",
                    help="无字幕时：auto=导出音轨并在有 whisper/faster-whisper 时自动转写；off=关闭")
     f.add_argument("--asr-model", help="ASR 模型名（默认 env VLM_WATCH_ASR_MODEL 或 small）")
@@ -12432,7 +12314,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_manifest_args(b)
     _add_budget_profile_args(b)
     _add_tier_args(b)
-    _add_vision_args(b)
     b.add_argument("--resolution", "--max-height", dest="max_height", type=int, default=None,
                    metavar="HEIGHT",
                    help="视频分辨率上限，按短边算（默认 720；固定档最高 720P，仅自定义档可用到 1080P；"

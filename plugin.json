@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "vlm-watch",
-  "version": "2.16.0",
-  "description": "「AI看B站」把B站链接/BV号或本地视频变成带时间码的拼图与结构化文字稿：默认低档，支持固定五档 minimum/low/medium/high/max（横屏2×2、竖屏3×3，1/3/6/9 张，文字稿512/1024字）与自定义档（张数/网格/画布/字数/采样间隔/--range 时段，超出放行区需 --confirm-advanced）、5秒/帧解锁与 tier_locked 拦截、--confirm-tier 强制、采样不足自动加密补帧标“补”并铺满拼图、文字稿必填优先裁剪、热评与采样帧弹幕轮流分配；固定档源视频最高720P（无720P落≤720P），仅自定义档可--resolution 1080（全局最高1080P，不抓4K/8K），源视频/字幕与B站元数据/弹幕/分段/热评共享缓存并支持 --refresh-data 与1GB LRU配额，档位输出目录只留精简产物；v2.16.0 新增默认关闭的视觉描述兜底：bili/frames 可用 --vision-backend off|auto|lmstudio|openai（MCP 为 vision）调用已加载的本地视觉模型或 OpenAI 兼容端点，把每张拼图转成中文文字描述写入 JSON、MCP 文本与 manifest/vision.txt，供收不到像素的宿主主模型阅读；另支持字幕/ASR、分享卡解析、只读查询（资料/投稿/收藏追番/投币点赞/播放数/关注粉丝/消息中心/搜索筛选/热搜/首页与相关推荐/视频标签封面/动态图文与专栏/评论图片与GIF）与落盘清理；当用户要总结或定位视频、指定时段细看、解析B站分享截图、让纯文本主模型读懂画面或只读查询B站信息时使用。",
+  "version": "2.15.6",
+  "description": "「AI看B站」把B站链接/BV号或本地视频变成带时间码的拼图与结构化文字稿：默认低档，支持固定五档 minimum/low/medium/high/max（横屏2×2、竖屏3×3，1/3/6/9 张，文字稿512/1024字）与自定义档（张数/网格/画布/字数/采样间隔/--range 时段，超出放行区需 --confirm-advanced）、5秒/帧解锁与 tier_locked 拦截、--confirm-tier 强制、采样不足自动加密补帧标“补”并铺满拼图、文字稿必填优先裁剪、热评与采样帧弹幕轮流分配；固定档源视频最高720P（无720P落≤720P），仅自定义档可--resolution 1080（全局最高1080P，不抓4K/8K），源视频/字幕与B站元数据/弹幕/分段/热评共享缓存并支持 --refresh-data 与1GB LRU配额，档位输出目录只留精简产物；另支持字幕/ASR、分享卡解析、只读查询（资料/投稿/收藏追番/投币点赞/播放数/关注粉丝/消息中心/搜索筛选/热搜/首页与相关推荐/视频标签封面/动态图文与专栏/评论图片与GIF）与落盘清理；当用户要总结或定位视频、指定时段细看、解析B站分享截图或只读查询B站信息时使用。",
   "author": {
     "name": "LongYuLing211",
     "url": "https://github.com/LongYuLing211"
